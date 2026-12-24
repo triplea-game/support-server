@@ -7,7 +7,7 @@ import lombok.Value;
 @Value
 @Builder
 public class InsertHistoryRecordParams {
-  /// The IP address of the user reporting the error.
+  /// The IP address of the user reporting the error, only the /64 network if IPv6.
   String ip;
 
   /// SystemId of the user uploading the error report.
@@ -18,8 +18,4 @@ public class InsertHistoryRecordParams {
 
   /// The title of the error report, will be used for de-duping.
   String title;
-
-  /// Link to the github issue created by the error report. This is the issue that the user should
-  /// have just uploaded.
-  String githubIssueLink;
 }

@@ -63,7 +63,7 @@ public class ErrorReportController {
 
     return errorReportIngestion.createErrorReport(
         CreateIssueParams.builder()
-            .ip(IpAddressExtractor.extractIpAddress(routingContext))
+            .ip(IpAddressExtractor.extractRateLimitAddress(routingContext))
             .systemId(routingContext.request().getHeader(HttpHeaders.VERSION_HEADER))
             .errorReportRequest(errorReport)
             .build());

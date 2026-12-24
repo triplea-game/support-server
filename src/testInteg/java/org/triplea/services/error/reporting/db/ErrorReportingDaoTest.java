@@ -1,7 +1,9 @@
 package org.triplea.services.error.reporting.db;
 
+import static com.github.npathai.hamcrestopt.OptionalMatchers.isPresent;
 import static com.github.npathai.hamcrestopt.OptionalMatchers.isPresentAndIs;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.core.Is.is;
 
 import com.github.database.rider.core.api.dataset.DataSet;
 import com.github.database.rider.core.api.dataset.ExpectedDataSet;
@@ -11,6 +13,9 @@ import io.quarkus.test.junit.QuarkusTest;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.IntStream;
 import org.jdbi.v3.core.Jdbi;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,9 +30,11 @@ import org.triplea.services.error.reporting.upload.InsertHistoryRecordParams;
 @ExtendWith(DbOnlyExtension.class)
 @ExtendWith(DBUnitExtension.class)
 final class ErrorReportingDaoTest {
+  private final Jdbi jdbi;
   private final ErrorReportingDao errorReportingDao;
 
   ErrorReportingDaoTest(Jdbi jdbi) {
+    this.jdbi = jdbi;
     errorReportingDao = new ErrorReportingDao(jdbi);
   }
 
@@ -36,14 +43,91 @@ final class ErrorReportingDaoTest {
   @ExpectedDataSet(value = "error_reporting/error_report_history_post_insert.yml")
   @Test
   void insertRow() {
-    errorReportingDao.insertHistoryRecord(
+    final int id = insert("the_userIp", "the_reportTitle", 1).orElseThrow();
+
+    errorReportingDao.updateIssueLink(id, "the_createdIssueLink");
+  }
+
+  private Optional<Integer> insert(String ip, String title, int maxReportsPerDay) {
+    return errorReportingDao.insertHistoryRecord(
         InsertHistoryRecordParams.builder()
-            .ip("the_userIp")
+            .ip(ip)
             .systemId("the_systemId")
-            .title("the_reportTitle")
+            .title(title)
             .gameVersion("the_gameVersion")
-            .githubIssueLink("the_createdIssueLink")
-            .build());
+            .build(),
+        maxReportsPerDay);
+  }
+
+  @DataSet(value = "error_reporting/empty_error_report_history.yml", useSequenceFiltering = false)
+  @Test
+  void insertIsRefusedOnceIpReachesLimit() {
+    assertThat(insert("ip", "title1", 2), isPresent());
+    assertThat(insert("ip", "title2", 2), isPresent());
+
+    assertThat(insert("ip", "title3", 2), OptionalMatchers.isEmpty());
+    assertThat(errorReportingDao.countReportsInLastDay("ip"), is(2));
+    assertThat(insert("other-ip", "title3", 2), isPresent());
+  }
+
+  /// All rows in the dataset are years old.
+  @DataSet(value = "error_reporting/error_report_history.yml", useSequenceFiltering = false)
+  @Test
+  void reportsOlderThanOneDayAreNotCounted() {
+    assertThat(errorReportingDao.countReportsInLastDay("first"), is(0));
+    assertThat(insert("first", "title", 1), isPresent());
+  }
+
+  @DataSet(value = "error_reporting/empty_error_report_history.yml", useSequenceFiltering = false)
+  @Test
+  void parallelInsertsDoNotExceedLimit() {
+    final long inserted =
+        IntStream.range(0, 20)
+            .mapToObj(i -> CompletableFuture.supplyAsync(() -> insert("ip", "title" + i, 5)))
+            .toList()
+            .stream()
+            .map(CompletableFuture::join)
+            .filter(Optional::isPresent)
+            .count();
+
+    assertThat(inserted, is(5L));
+  }
+
+  @DataSet(value = "error_reporting/empty_error_report_history.yml", useSequenceFiltering = false)
+  @Test
+  void deletedRecordIsNotCounted() {
+    errorReportingDao.deleteHistoryRecord(insert("ip", "title", 1).orElseThrow());
+
+    assertThat(errorReportingDao.countReportsInLastDay("ip"), is(0));
+  }
+
+  @DataSet(value = "error_reporting/empty_error_report_history.yml", useSequenceFiltering = false)
+  @Test
+  void getErrorReportLinkIsEmptyWhileIssueIsBeingCreated() {
+    insert("ip", "title", 1);
+
+    assertThat(
+        errorReportingDao.getErrorReportLink("title", "the_gameVersion"),
+        OptionalMatchers.isEmpty());
+  }
+
+  /// A server crash while the issue is being created leaves such a record behind.
+  @DataSet(value = "error_reporting/empty_error_report_history.yml", useSequenceFiltering = false)
+  @Test
+  void titleCanBeReportedAgainAfterAnAbandonedUpload() {
+    insert("ip", "title", 5);
+    jdbi.useHandle(
+        handle ->
+            handle.execute(
+                "update error_report_history set date_created = now() - interval '2 hours'"));
+
+    assertThat(insert("ip", "title", 5), isPresent());
+  }
+
+  @DataSet(value = "error_reporting/empty_error_report_history.yml", useSequenceFiltering = false)
+  @Test
+  void longestTitleThatGithubAcceptsIsStored() {
+    assertThat(insert("ip", "x".repeat(256), 1), isPresent());
   }
 
   @DataSet(value = "error_reporting/error_report_history.yml", useSequenceFiltering = false)

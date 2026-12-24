@@ -2,11 +2,18 @@ package org.triplea.services.error.reporting;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.core.Is.is;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import jakarta.ws.rs.ClientErrorException;
+import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,6 +21,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.triplea.http.client.error.report.ErrorReportRequest;
@@ -33,6 +41,8 @@ class ErrorReportModuleTest {
       ErrorReportRequest.builder().body("body").title("title").gameVersion("version").build();
 
   private static final String GITHUB_ISSUE_URL = "example-url-value";
+
+  private static final int HISTORY_ID = 42;
 
   private static final CreateIssueParams createIssueParams =
       CreateIssueParams.builder()
@@ -55,7 +65,11 @@ class ErrorReportModuleTest {
             .errorReportingDao(errorReportingDao)
             .build();
 
-    when(githubApiClient.newIssue(eq("repo"), any()))
+    lenient()
+        .when(errorReportingDao.insertHistoryRecord(any(), anyInt()))
+        .thenReturn(Optional.of(HISTORY_ID));
+    lenient()
+        .when(githubApiClient.newIssue(eq("repo"), any()))
         .thenReturn(new CreateIssueResponse(GITHUB_ISSUE_URL));
   }
 
@@ -118,18 +132,56 @@ class ErrorReportModuleTest {
   }
 
   @Test
-  void errorReportIsLoggedToDatabase() {
+  void errorReportIsLoggedToDatabaseBeforeGithubIssueIsCreated() {
     errorReportModule.createErrorReport(createIssueParams);
 
-    verify(errorReportingDao)
+    final InOrder inOrder = inOrder(errorReportingDao, githubApiClient);
+    inOrder
+        .verify(errorReportingDao)
         .insertHistoryRecord(
             InsertHistoryRecordParams.builder()
                 .title(ERROR_REPORT_REQUEST.getTitle())
                 .gameVersion(ERROR_REPORT_REQUEST.getGameVersion())
-                .githubIssueLink(GITHUB_ISSUE_URL)
                 .systemId(createIssueParams.getSystemId())
                 .ip(createIssueParams.getIp())
-                .build());
+                .build(),
+            5);
+    inOrder.verify(githubApiClient).newIssue(any(), any());
+    inOrder.verify(errorReportingDao).updateIssueLink(HISTORY_ID, GITHUB_ISSUE_URL);
+  }
+
+  @Test
+  void dailyLimitReachedIsRefusedWithoutCreatingGithubIssue() {
+    when(errorReportingDao.insertHistoryRecord(any(), anyInt())).thenReturn(Optional.empty());
+
+    final ClientErrorException exception =
+        assertThrows(
+            ClientErrorException.class,
+            () -> errorReportModule.createErrorReport(createIssueParams));
+
+    assertThat(exception.getResponse().getStatus(), is(429));
+    verifyNoInteractions(githubApiClient);
+  }
+
+  @Test
+  void alreadyReportedErrorReturnsExistingLinkWithoutCreatingGithubIssue() {
+    when(errorReportingDao.getErrorReportLink("title", "version"))
+        .thenReturn(Optional.of("existing-link"));
+
+    final ErrorReportResponse response = errorReportModule.createErrorReport(createIssueParams);
+
+    assertThat(response.getGithubIssueLink(), is("existing-link"));
+    verifyNoInteractions(githubApiClient);
+  }
+
+  @Test
+  void failureToCreateGithubIssueIsNotCounted() {
+    when(githubApiClient.newIssue(any(), any())).thenThrow(new RuntimeException("github is down"));
+
+    assertThrows(
+        RuntimeException.class, () -> errorReportModule.createErrorReport(createIssueParams));
+
+    verify(errorReportingDao).deleteHistoryRecord(HISTORY_ID);
   }
 
   @Test
