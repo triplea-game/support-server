@@ -15,7 +15,6 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -80,7 +79,6 @@ class GithubClientTest {
     assertThat(branchInfoResponse.getLastCommitDate(), is(expectedLastCommitDate));
   }
 
-  @Disabled
   @Test
   void getLatestRelease(@WiremockResolver.Wiremock final WireMockServer server) {
     final String exampleResponse =
@@ -91,7 +89,7 @@ class GithubClientTest {
             .willReturn(aResponse().withStatus(200).withBody(exampleResponse)));
 
     final String latestVersion =
-        GithubClient.build(URI.create(server.baseUrl()), "example-org", "test-token")
+        GithubClient.build(URI.create(server.baseUrl()), "test-token", "example-org")
             .fetchLatestVersion("map-repo")
             .orElseThrow();
 
