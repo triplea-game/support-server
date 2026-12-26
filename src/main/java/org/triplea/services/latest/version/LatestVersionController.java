@@ -21,12 +21,14 @@ public class LatestVersionController {
 
   @Inject LatestEngineVersion latestEngineVersion;
 
+  /// With `everyBuild` any newer build counts as an update, not only a newer product version.
   @GET
   public LatestVersionResponse fetchLatestVersion(
-      @QueryParam("clientVersion") @DefaultValue("") String clientVersion) {
+      @QueryParam("clientVersion") @DefaultValue("") String clientVersion,
+      @QueryParam("everyBuild") @DefaultValue("false") boolean everyBuild) {
     return latestEngineVersion
         .get()
-        .filter(latest -> UpdateRecommender.isUpdateRecommended(clientVersion, latest))
+        .filter(latest -> UpdateRecommender.isUpdateRecommended(clientVersion, latest, everyBuild))
         .map(LatestVersionController::updateRecommended)
         .orElseGet(() -> response(RecommendedAction.NO_UPDATE, ""));
   }

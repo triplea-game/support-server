@@ -53,6 +53,15 @@ class LatestVersionControllerIntegrationTest {
     assertThat(fetch("").getRecommendedUpdateAction()).isEqualTo("NO_UPDATE");
   }
 
+  @Test
+  void recommendsNewerBuildOnlyWhenAsked() throws Exception {
+    String olderBuild = "?clientVersion=2026-12.16.15991";
+
+    assertThat(fetch(olderBuild).getRecommendedUpdateAction()).isEqualTo("NO_UPDATE");
+    assertThat(fetch(olderBuild + "&everyBuild=true").getRecommendedUpdateAction())
+        .isEqualTo("UPDATE_RECOMMENDED");
+  }
+
   private LatestVersionResponse fetch(String query) throws Exception {
     var uri =
         URI.create("http://localhost:" + testPort + "/" + ServerPaths.LATEST_VERSION_PATH + query);
