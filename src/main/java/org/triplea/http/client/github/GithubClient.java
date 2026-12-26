@@ -96,10 +96,10 @@ public class GithubClient {
     return GSON.fromJson(sendGet(path), BranchInfoResponse.class);
   }
 
-  public Optional<String> fetchLatestVersion(String repo) {
+  public Optional<LatestReleaseResponse> fetchLatestRelease(String repo) {
     String path = String.format(LATEST_RELEASE_PATH, encodePath(org), encodePath(repo));
     try {
-      return Optional.of(GSON.fromJson(sendGet(path), LatestReleaseResponse.class).getTagName());
+      return Optional.of(GSON.fromJson(sendGet(path), LatestReleaseResponse.class));
     } catch (RuntimeException e) {
       log.warn("No data received from server for latest engine version", e);
       return Optional.empty();

@@ -12,7 +12,7 @@ import org.triplea.http.client.ServerPaths;
 import org.triplea.http.client.latest.version.LatestVersionResponse;
 import org.triplea.http.client.latest.version.LatestVersionResponse.RecommendedAction;
 
-/// Tells a game client at startup whether to prompt the player to upgrade.
+/// Tells a game client whether to prompt the player to upgrade, and where to download the upgrade.
 @Path(ServerPaths.LATEST_VERSION_PATH)
 @Produces(MediaType.APPLICATION_JSON)
 @ApplicationScoped
@@ -31,6 +31,14 @@ public class LatestVersionController {
         .filter(latest -> UpdateRecommender.isUpdateRecommended(clientVersion, latest, everyBuild))
         .map(LatestVersionController::updateRecommended)
         .orElseGet(() -> response(RecommendedAction.NO_UPDATE, ""));
+  }
+
+  /// The newest release, in the format that install4j's updater reads.
+  @GET
+  @Path("updates.xml")
+  @Produces(MediaType.APPLICATION_XML)
+  public String fetchUpdateDescriptor() {
+    return latestEngineVersion.getUpdateDescriptor();
   }
 
   /// Clients run the message through `String.format`, so it must not contain a percent sign.

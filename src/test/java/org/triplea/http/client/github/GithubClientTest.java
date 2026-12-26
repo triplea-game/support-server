@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -88,11 +89,25 @@ class GithubClientTest {
             .withHeader("Authorization", equalTo("token test-token"))
             .willReturn(aResponse().withStatus(200).withBody(exampleResponse)));
 
-    final String latestVersion =
+    final LatestReleaseResponse latestRelease =
         GithubClient.build(URI.create(server.baseUrl()), "test-token", "example-org")
-            .fetchLatestVersion("map-repo")
+            .fetchLatestRelease("map-repo")
             .orElseThrow();
 
-    assertThat(latestVersion, is("2.5.22294"));
+    assertThat(latestRelease.getTagName(), is("2.5.22294"));
+    assertThat(latestRelease.getAssets(), hasSize(9));
+    final LatestReleaseResponse.Asset withoutDigest = latestRelease.getAssets().get(5);
+    assertThat(withoutDigest.getName(), is("TripleA_2.5.22294_macos.dmg"));
+    assertThat(withoutDigest.getSha256(), is(Optional.empty()));
+    final LatestReleaseResponse.Asset withDigest = latestRelease.getAssets().get(6);
+    assertThat(withDigest.getName(), is("TripleA_2.5.22294_unix.sh"));
+    assertThat(withDigest.getSize(), is(64495298L));
+    assertThat(
+        withDigest.getSha256(),
+        is(Optional.of("2be5fd1c3c9d5f0c1f7c0e5b6a2f0d3b1e4a59687f6c8d7e9b0a1c2d3e4f5061")));
+    assertThat(
+        withDigest.getDownloadUrl(),
+        is(
+            "https://github.com/triplea-game/triplea/releases/download/2.5.22294/TripleA_2.5.22294_unix.sh"));
   }
 }
