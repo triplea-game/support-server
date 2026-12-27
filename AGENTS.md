@@ -24,7 +24,8 @@ Use `just check` to validate the project
 
 ## Database
 - No ORM — use JDBI with SQL object pattern
-- Migration naming convention: `V{major}.{minor}.{patch}__description.sql`
+- Migration naming: `V{yyyy}.{MM}.{dd}.{HHmm}__snake_case_description.sql`, the time you create it (e.g. `V2026.12.26.1430__add_some_table.sql`); never rename the older `V2.x` files
+- Migrations can run out of order: never rely on one from another open PR, unless yours is stacked on it
 - Every migration must be backward compatible with the previous release's code (see README
   "Database migrations"): additive only; drop or rename in the release after the code stops using it
 
